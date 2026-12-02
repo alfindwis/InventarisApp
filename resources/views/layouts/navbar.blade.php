@@ -22,6 +22,7 @@
                         <li class="nav-item"><a class="nav-link" href="{{ route('reports.inventory') }}">Lap. Stok</a></li>
                         <li class="nav-item"><a class="nav-link" href="{{ route('reports.history') }}">Lap. Peminjaman</a></li>
                     @elseif ($role === 'petugas')
+                        <li class="nav-item"><a class="nav-link" href="{{ route('admin.requests') }}">Persetujuan</a></li>
                         <li class="nav-item"><a class="nav-link" href="{{ route('petugas.handoverForm') }}">Penyerahan</a></li>
                         <li class="nav-item"><a class="nav-link" href="{{ route('petugas.returnForm') }}">Pengembalian</a></li>
                     @elseif ($role === 'peminjam')

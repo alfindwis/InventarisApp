@@ -52,8 +52,9 @@
                 @foreach ($oldItems as $index => $oldItem)
                     <div class="row g-2 align-items-end item-row mb-2">
                         <div class="col-md-7">
-                            <label class="form-label">Barang</label>
+                            <label for="item_select_{{ $index }}" class="form-label">Barang</label>
                             <select name="items[{{ $index }}][item_id]"
+                                    id="item_select_{{ $index }}"
                                     class="form-select @error("items.$index.item_id") is-invalid @enderror"
                                     required>
                                 <option value="">-- Pilih Barang --</option>
@@ -70,9 +71,10 @@
                         </div>
 
                         <div class="col-md-3">
-                            <label class="form-label">Jumlah</label>
+                            <label for="item_qty_{{ $index }}" class="form-label">Jumlah</label>
                             <input type="number"
                                    name="items[{{ $index }}][quantity]"
+                                   id="item_qty_{{ $index }}"
                                    value="{{ $oldItem['quantity'] ?? 1 }}"
                                    min="1"
                                    class="form-control @error("items.$index.quantity") is-invalid @enderror"
@@ -95,31 +97,45 @@
         </form>
     </div>
 </div>
-@endsection
 
-@push('scripts')
 <script>
     (function () {
         const container = document.getElementById('items-container');
         const addBtn = document.getElementById('add-item-btn');
-        let rowIndex = container.querySelectorAll('.item-row').length;
+        if (!container || !addBtn) return;
 
-        const itemOptionsHtml = `@foreach ($items as $item)<option value="{{ $item->id }}">{{ $item->item_code }} - {{ $item->item_name }} (Tersedia: {{ $item->stock_available }})</option>@endforeach`;
+        let rowIndex = container.querySelectorAll('.item-row').length;
+        const borrowItems = @json(
+            $items->map(fn ($item) => [
+                'id' => $item->id,
+                'label' => "{$item->item_code} - {$item->item_name} (Tersedia: {$item->stock_available})",
+            ])->values()
+        );
+
+        const escapeHtml = (str) => String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+
+        const optionsHtml = ['<option value="">-- Pilih Barang --</option>']
+            .concat(borrowItems.map((i) => `<option value="${i.id}">${escapeHtml(i.label)}</option>`))
+            .join('');
 
         addBtn.addEventListener('click', function () {
+            const currentIndex = rowIndex;
             const div = document.createElement('div');
             div.className = 'row g-2 align-items-end item-row mb-2';
             div.innerHTML = `
                 <div class="col-md-7">
-                    <label class="form-label">Barang</label>
-                    <select name="items[${rowIndex}][item_id]" class="form-select" required>
-                        <option value="">-- Pilih Barang --</option>
-                        ${itemOptionsHtml}
+                    <label for="item_select_${currentIndex}" class="form-label">Barang</label>
+                    <select name="items[${currentIndex}][item_id]" id="item_select_${currentIndex}" class="form-select" required>
+                        ${optionsHtml}
                     </select>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">Jumlah</label>
-                    <input type="number" name="items[${rowIndex}][quantity]" value="1" min="1" class="form-control" required>
+                    <label for="item_qty_${currentIndex}" class="form-label">Jumlah</label>
+                    <input type="number" name="items[${currentIndex}][quantity]" id="item_qty_${currentIndex}" value="1" min="1" class="form-control" required>
                 </div>
                 <div class="col-md-2">
                     <button type="button" class="btn btn-outline-danger w-100 remove-item-btn">Hapus</button>
@@ -130,13 +146,11 @@
         });
 
         container.addEventListener('click', function (e) {
-            if (e.target.classList.contains('remove-item-btn')) {
-                const rows = container.querySelectorAll('.item-row');
-                if (rows.length > 1) {
-                    e.target.closest('.item-row').remove();
-                }
+            const removeBtn = e.target.closest('.remove-item-btn');
+            if (removeBtn && container.querySelectorAll('.item-row').length > 1) {
+                removeBtn.closest('.item-row').remove();
             }
         });
     })();
 </script>
-@endpush
+@endsection

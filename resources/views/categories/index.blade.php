@@ -25,13 +25,20 @@
                         <td>{{ $loop->iteration }}</td>
                         <td>{{ $cat->category_name }}</td>
                         <td>{{ $cat->description ?? '-' }}</td>
-                        <td>
-                            <a href="{{ route('categories.edit', $cat) }}" class="btn btn-sm btn-warning">Edit</a>
-                            <form action="{{ route('categories.destroy', $cat) }}" method="POST" class="d-inline">
-                                @csrf
-                                @method('DELETE')
-                                <button class="btn btn-sm btn-danger" onclick="return confirm('Hapus kategori?')">Hapus</button>
-                            </form>
+                        <td class="text-end text-nowrap">
+                            <div class="d-inline-flex gap-1">
+                                <a href="{{ route('categories.edit', $cat) }}" class="btn btn-sm btn-outline-secondary">
+                                    <i class="bi bi-pencil me-1"></i>Edit
+                                </a>
+                                <form action="{{ route('categories.destroy', $cat) }}" method="POST" class="d-inline"
+                                    onsubmit="return confirm('Hapus kategori {{ $cat->category_name }}?')">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">
+                                        <i class="bi bi-trash me-1"></i>Hapus
+                                    </button>
+                                </form>
+                            </div>
                         </td>
                     </tr>
                 @empty

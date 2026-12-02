@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 
 class BorrowController extends Controller
 {
-    // Daftar seluruh pengajuan untuk Admin
+    // Daftar seluruh pengajuan untuk Admin / Petugas
     public function indexAdmin()
     {
         $requests = BorrowRequest::with(['borrower', 'approvedBy', 'handedOverBy', 'details.item'])
@@ -78,7 +78,7 @@ class BorrowController extends Controller
         $br = BorrowRequest::findOrFail($id);
 
         if ($br->status !== 'PENDING') {
-            abort(400, 'Status tidak valid');
+            return back()->with('error', 'Status pengajuan tidak valid untuk disetujui.');
         }
 
         $br->update([
@@ -95,7 +95,7 @@ class BorrowController extends Controller
         $br = BorrowRequest::findOrFail($id);
 
         if ($br->status !== 'PENDING') {
-            abort(400, 'Status tidak valid');
+            return back()->with('error', 'Status pengajuan tidak valid untuk ditolak.');
         }
 
         $br->update([
@@ -121,7 +121,61 @@ class BorrowController extends Controller
         $br = BorrowRequest::with('details.item')->findOrFail($id);
 
         if ($br->status !== 'APPROVED') {
-            abort(400, 'Status tidak valid untuk penyerahan');
+            return back()->with('error', 'Status tidak valid untuk penyerahan.');
+        }
+
+        try {
+            DB::transaction(function () use ($br, $request) {
+                foreach ($br->details as $detail) {
+                    $item = Item::where('id', $detail->item_id)
+                        ->lockForUpdate()
+                        ->first();
+
+                    $itemName = $item->item_name ?? "ID #{$detail->item_id}";
+                    if (!$item || $item->stock_available < $detail->quantity) {
+                        throw new \RuntimeException("Stok tidak mencukupi untuk {$itemName}.");
+                    }
+
+                    ItemCondition::create([
+                        'borrow_detail_id' => $detail->id,
+                        'checked_by' => Auth::id(),
+                        'condition_before' => $request->input("cond_before.{$detail->id}", 'Baik'),
+                        'notes' => $request->input("notes.{$detail->id}"),
+                    ]);
+
+                    $item->decrement('stock_available', $detail->quantity);
+                    $item->increment('stock_borrowed', $detail->quantity);
+                }
+
+                $br->update([
+                    'status' => 'BORROWED',
+                    'handed_over_by' => Auth::id(),
+                    'borrow_date' => now()->toDateString(),
+                ]);
+            });
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', 'Barang berhasil diserahkan (stok dikurangi).');
+    }
+
+    public function returnForm()
+    {
+        $requests = BorrowRequest::with(['borrower', 'details.item', 'details.itemConditions'])
+            ->where('status', 'BORROWED')
+            ->latest()
+            ->get();
+
+        return view('borrow.return', compact('requests'));
+    }
+
+    public function processReturn(Request $request, $id)
+    {
+        $br = BorrowRequest::with('details.item')->findOrFail($id);
+
+        if ($br->status !== 'BORROWED') {
+            return back()->with('error', 'Status tidak valid untuk pengembalian.');
         }
 
         DB::transaction(function () use ($br, $request) {
@@ -130,28 +184,47 @@ class BorrowController extends Controller
                     ->lockForUpdate()
                     ->first();
 
-                if (!$item || $item->stock_available < $detail->quantity) {
-                    throw new \RuntimeException("Stok tidak mencukupi untuk {$item->item_name}");
+                $condAfter = $request->input("cond_after.{$detail->id}", 'Baik');
+                $notes = $request->input("notes.{$detail->id}");
+
+                $conditionLog = ItemCondition::where('borrow_detail_id', $detail->id)
+                    ->latest('id')
+                    ->first();
+
+                if ($conditionLog) {
+                    $conditionLog->update([
+                        'condition_after' => $condAfter,
+                        'notes' => $notes ?? $conditionLog->notes,
+                    ]);
+                } else {
+                    ItemCondition::create([
+                        'borrow_detail_id' => $detail->id,
+                        'checked_by' => Auth::id(),
+                        'condition_before' => 'Baik',
+                        'condition_after' => $condAfter,
+                        'notes' => $notes,
+                    ]);
                 }
 
-                ItemCondition::create([
-                    'borrow_detail_id' => $detail->id,
-                    'checked_by' => Auth::id(),
-                    'condition_before' => $request->input("cond_before.{$detail->id}", 'Baik'),
-                    'notes' => $request->input("notes.{$detail->id}"),
-                ]);
+                if ($item) {
+                    $item->decrement('stock_borrowed', min($item->stock_borrowed, $detail->quantity));
 
-                $item->decrement('stock_available', $detail->quantity);
-                $item->increment('stock_borrowed', $detail->quantity);
+                    if ($condAfter === 'Rusak') {
+                        $item->increment('stock_damaged', $detail->quantity);
+                    } elseif ($condAfter === 'Hilang') {
+                        $item->increment('stock_lost', $detail->quantity);
+                    } else {
+                        $item->increment('stock_available', $detail->quantity);
+                    }
+                }
             }
 
             $br->update([
-                'status' => 'BORROWED',
-                'handed_over_by' => Auth::id(),
-                'borrow_date' => $br->borrow_date ?? now()->toDateString(),
+                'status' => 'RETURNED',
+                'returned_at' => now(),
             ]);
         });
 
-        return back()->with('success', 'Barang berhasil diserahkan (stok dikurangi).');
+        return back()->with('success', 'Pengembalian barang berhasil diproses.');
     }
 }

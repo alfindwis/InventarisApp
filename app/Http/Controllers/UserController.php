@@ -5,13 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
     public function index()
     {
-        $users = User::latest()->get();
+        $users = User::paginate(10);
         return view('users.index', compact('users'));
     }
 
@@ -25,8 +24,8 @@ class UserController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email',
-            'password' => 'required|string|min:8|confirmed',
-            'role' => ['required', Rule::in(['admin', 'petugas', 'peminjam'])],
+            'password' => 'required|min:8',
+            'role' => 'required|in:admin,petugas,peminjam',
         ]);
 
         User::create([
@@ -37,21 +36,36 @@ class UserController extends Controller
         ]);
 
         return redirect()->route('users.index')
-            ->with('success', 'Pengguna berhasil ditambahkan.');
+            ->with('success', 'Akun ' . $validated['role'] . ' berhasil ditambahkan.');
     }
 
-    public function edit(User $user)
+    public function destroy(string $id)
     {
+        if ((int) $id === auth()->id()) {
+            return back()->with('error', 'Anda tidak dapat menghapus akun sendiri yang sedang login.');
+        }
+
+        $user = \App\Models\User::findOrFail($id);
+        $user->delete();
+
+        return redirect()->route('users.index')
+            ->with('success', 'Pengguna berhasil dihapus.');
+    }
+
+    public function edit(string $id)
+    {
+        $user = \App\Models\User::findOrFail($id);
+
         return view('users.edit', compact('user'));
     }
 
     public function update(Request $request, User $user)
     {
         $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'email' => ['required', 'email', Rule::unique('users', 'email')->ignore($user->id)],
-            'password' => 'nullable|string|min:8|confirmed',
-            'role' => ['required', Rule::in(['admin', 'petugas', 'peminjam'])],
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'max:255', 'unique:users,email,' . $user->id],
+            'role' => ['required', 'in:admin,petugas,peminjam'],
+            'password' => ['nullable', 'string', 'min:8', 'confirmed'],
         ]);
 
         $data = [
@@ -69,12 +83,4 @@ class UserController extends Controller
         return redirect()->route('users.index')
             ->with('success', 'Data pengguna berhasil diperbarui.');
     }
-
-    public function destroy(User $user)
-    {
-        $user->delete();
-
-        return redirect()->route('users.index')
-            ->with('success', 'Pengguna berhasil dihapus.');
-    }
-} 
+}
